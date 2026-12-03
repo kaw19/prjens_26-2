@@ -1,0 +1,44 @@
+# 1. Divisão Treino (75%) / Teste (25%) e Linha de Base (Baseline) com todas as 20 colunas
+X_train, X_test, y_train, y_test = train_test_split(
+    df_pecas, y_peca, test_size=0.25, random_state=42
+)
+
+pipe_base = Pipeline([
+    ('scaler', StandardScaler()),
+    ('svc', SVC(random_state=42))
+])
+pipe_base.fit(X_train, y_train)
+acc_base = metrics.accuracy_score(y_test, pipe_base.predict(X_test))
+print(f"1. Acurácia Baseline (20 sensores, SVC padrão): {acc_base:.3f} ({acc_base*100:.1f}%)\n")
+
+# 2. Seleção de Atributos: retendo os 20% sensores mais relevantes via Qui-Quadrado (chi2)
+fs = SelectPercentile(chi2, percentile=20)
+X_train_fs = fs.fit_transform(X_train, y_train)
+X_test_fs = fs.transform(X_test)
+
+colunas_selecionadas = df_pecas.columns[fs.get_support()].tolist()
+print(f"2. Sensores selecionados pelo Qui-Quadrado ({len(colunas_selecionadas)} de 20): {colunas_selecionadas}\n")
+
+# 3. Otimização de Hiperparâmetros com GridSearchCV paralelizado (n_jobs=-1)
+pipe_opt = Pipeline([
+    ('scaler', StandardScaler()),
+    ('svc', SVC(random_state=42))
+])
+
+parametros = {
+    'svc__C': [0.1, 1, 10, 100],
+    'svc__gamma': [0.001, 0.01, 0.1, 1]
+}
+
+gs = GridSearchCV(pipe_opt, parametros, cv=5, n_jobs=-1)
+gs.fit(X_train_fs, y_train)
+
+print("3. Melhor combinação de hiperparâmetros:", gs.best_params_)
+print(f"   Melhor Acurácia Média na Validação Cruzada (5-fold): {gs.best_score_:.3f} ({gs.best_score_*100:.1f}%)\n")
+
+# 4. Avaliação Final no Conjunto de Teste
+y_pred_final = gs.predict(X_test_fs)
+acc_final = metrics.accuracy_score(y_test, y_pred_final)
+print(f"4. Acurácia Final no Teste (4 sensores + GridSearchCV): {acc_final:.3f} ({acc_final*100:.1f}%)")
+print("\nRelatório de Classificação (Modelo Otimizado):")
+print(metrics.classification_report(y_test, y_pred_final))
